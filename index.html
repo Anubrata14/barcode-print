@@ -25,6 +25,7 @@ p{margin:0;min-height:1.4em}
 <h1>Label printer</h1>
 <label class="wide">Saved products<select id="list"></select></label>
 <label class="wide">Product name<input id="name" value="Sample product"></label>
+<label class="wide">Model<input id="model"></label>
 <label class="wide">Product ID<input id="pid" value="PRD-10001" maxlength="18"></label>
 <label>MRP (₹)<input id="mrp" type="number" min="0" step="0.01" value="999"></label>
 <label>Discount price (₹)<input id="sale" type="number" min="0" step="0.01" value="749"></label>
@@ -38,7 +39,7 @@ p{margin:0;min-height:1.4em}
 <p id="msg" class="wide" role="status"></p>
 </main>
 <script>
-const $=id=>document.getElementById(id),F=['name','pid','mrp','sale'];
+const $=id=>document.getElementById(id),F=['name','model','pid','mrp','sale'];
 const say=t=>$('msg').textContent=t;
 let items={},ch=null,valid=false,busy=false;
 try{items=JSON.parse(localStorage.getItem('items'))||{};$('type').value=localStorage.getItem('type')||'esc'}catch(e){}
@@ -59,19 +60,12 @@ function draw(){
   if(b.width>c.width)JsBarcode(b,id,{...opt,width:1});
   if(b.width>c.width)return say('This product ID is too long for the label.');
   const mid=c.width/2,cx=Math.floor((c.width-b.width)/2),m='MRP ₹'+mrp;
-  x.font='bold 24px sans-serif';x.fillText($('name').value,mid,24,c.width-16);
+  const off=Math.round((mrp-sale)/mrp*100),w=c.width-16;
+  x.font='bold 24px sans-serif';x.fillText('Shibam Luggage',mid,23,w);
   x.drawImage(b,cx,28);
-  x.font='20px sans-serif';x.fillText(m,mid,141);
-  x.font='bold 38px sans-serif';const off=Math.round((mrp-sale)/mrp*100);
-  const pw=off>0?Math.round(c.width*.62):c.width-16;
-  x.beginPath();x.roundRect?x.roundRect(8,148,pw,46,10):x.rect(8,148,pw,46);x.fill();
-  x.fillStyle='#fff';x.font='bold 36px sans-serif';x.fillText('Offer ₹'+sale,8+pw/2,184,pw-16);
-  x.fillStyle='#000';
-  if(off>0){
-    const bx=pw+16,bw=c.width-bx-8;
-    x.lineWidth=3;x.setLineDash([7,4]);x.strokeRect(bx,149,bw,44);x.setLineDash([]);
-    x.font='bold 28px sans-serif';x.fillText(off+'% OFF',bx+bw/2,181,bw-10);
-  }
+  x.font='bold 20px sans-serif';x.fillText([$('name').value,$('model').value.trim()].filter(Boolean).join(' - ')+'   '+m,mid,140,w);
+  x.font='22px sans-serif';x.fillText('Discount Price ₹'+sale,mid,167,w);
+  if(off>0)x.fillText(off+'% OFF',mid,193,w);
   valid=true;
 }
 function job(){
@@ -132,7 +126,7 @@ $('save').onclick=()=>{
   items[p.pid]=p;store();list();$('list').value=p.pid;say('Product saved.');
 };
 $('del').onclick=()=>{delete items[$('list').value];store();list()};
-$('list').onchange=()=>{const p=items[$('list').value];if(p){F.forEach(k=>$(k).value=p[k]);draw()}};
+$('list').onchange=()=>{const p=items[$('list').value];if(p){F.forEach(k=>$(k).value=p[k]||'');draw()}};
 F.forEach(k=>$(k).oninput=draw);
 $('type').onchange=()=>{store();draw()};
 list();draw();
