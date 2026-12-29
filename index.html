@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Label printer</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.5/JsBarcode.all.min.js"></script>
+<style>
+:root{color-scheme:light dark;--bg:#e7ecf3;--panel:#fff;--ink:#17233b;--line:#b9c3d3}
+@media (prefers-color-scheme:dark){:root{--bg:#111a2b;--panel:#1b273d;--ink:#eef2f9;--line:#3b4a66}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px system-ui,sans-serif}
+main{max-width:440px;margin:auto;padding:16px;display:grid;grid-template-columns:1fr 1fr;gap:10px}
+h1,.wide{grid-column:1/-1}h1{margin:0;font-size:1.4rem}
+label{display:grid;gap:4px;font-size:.9rem}
+input,select,button{width:100%;min-width:0;font:inherit;padding:11px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink)}
+button{cursor:pointer;font-weight:600}
+.go{background:#f5c518;color:#17233b}
+canvas{width:100%;background:#fff;border-radius:8px}
+p{margin:0;min-height:1.4em}
+</style>
+</head>
+<body>
+<main>
+<h1>Label printer</h1>
+<label class="wide">Saved products<select id="list"></select></label>
+<label class="wide">Product name<input id="name" value="Sample product"></label>
+<label class="wide">Model<input id="model"></label>
+<label class="wide">Product ID<input id="pid" value="PRD-10001" maxlength="18"></label>
+<label>MRP (₹)<input id="mrp" type="number" min="0" step="0.01" value="999"></label>
+<label>Discount price (₹)<input id="sale" type="number" min="0" step="0.01" value="749"></label>
+<button id="save">Save product</button><button id="del">Delete product</button>
+<canvas id="c" class="wide"></canvas>
+<label>Printer type<select id="type"><option value="esc">Receipt, 58 mm (ESC/POS)</option><option value="tspl">Label, 50×25 mm (TSPL)</option></select></label>
+<label>Copies<input id="qty" type="number" min="1" max="100" value="1"></label>
+<button id="connect" class="wide">Connect Bluetooth printer</button>
+<button id="print" class="go wide">Print</button>
+<button id="rawbt" class="wide">Print with RawBT (Android)</button>
+<p id="msg" class="wide" role="status"></p>
+</main>
+<script>
+const $=id=>document.getElementById(id),F=['name','model','pid','mrp','sale'];
+const say=t=>$('msg').textContent=t;
+let items={},ch=null,valid=false,busy=false;
+try{items=JSON.parse(localStorage.getItem('items'))||{};$('type').value=localStorage.getItem('type')||'esc'}catch(e){}
+const store=()=>{try{localStorage.setItem('items',JSON.stringify(items));localStorage.setItem('type',$('type').value)}catch(e){say('This browser couldn’t save your data.')}};
+function list(){
+  $('list').replaceChildren(new Option('Choose a product',''),...Object.values(items).map(p=>new Option(p.name+' ('+p.pid+')',p.pid)));
+}
+function draw(){
+  const c=$('c'),x=c.getContext('2d'),id=$('pid').value.trim(),mrp=+$('mrp').value,sale=+$('sale').value;
+  c.width=$('type').value==='esc'?384:400;c.height=200;
+  x.fillStyle='#fff';x.fillRect(0,0,c.width,200);x.fillStyle='#000';x.textAlign='center';
+  valid=false;say('');
+  if(!/^[\x20-\x7e]+$/.test(id))return say('Enter a product ID in English letters or numbers.');
+  if(!(mrp>0)||$('sale').value===''||sale<0||sale>mrp)return say('Check the prices. Discount price must not exceed MRP.');
+  if(!window.JsBarcode)return say('Barcode library didn’t load. Connect to the internet and reload.');
+  const b=document.createElement('canvas'),opt={format:'CODE128',width:2,height:60,fontSize:18,margin:6};
+  JsBarcode(b,id,opt);
+  if(b.width>c.width)JsBarcode(b,id,{...opt,width:1});
+  if(b.width>c.width)return say('This product ID is too long for the label.');
+  const mid=c.width/2,cx=Math.floor((c.width-b.width)/2),m='MRP ₹'+mrp;
+  const off=Math.round((mrp-sale)/mrp*100),w=c.width-16;
+  x.font='bold 24px sans-serif';x.fillText('Shibam Luggage',mid,23,w);
+  x.drawImage(b,cx,28);
+  x.font='bold 20px sans-serif';x.fillText([$('name').value,$('model').value.trim()].filter(Boolean).join(' - ')+'   '+m,mid,140,w);
+  x.font='22px sans-serif';x.fillText('Discount Price ₹'+sale,mid,167,w);
+  if(off>0)x.fillText(off+'% OFF',mid,193,w);
+  valid=true;
+}
+function job(){
+  const c=$('c'),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
+  const tspl=$('type').value==='tspl',wb=Math.ceil(c.width/8),h=c.height;
+  const bits=new Uint8Array(wb*h).fill(tspl?255:0);
+  for(let y=0;y<h;y++)for(let x=0;x<c.width;x++){
+    const i=(y*c.width+x)*4;
+    if(d[i]+d[i+1]+d[i+2]<384)bits[y*wb+(x>>3)]^=128>>(x&7);
+  }
+  const n=Math.min(100,Math.max(1,parseInt($('qty').value)||1)),t=s=>[...new TextEncoder().encode(s)];
+  if(tspl)return new Uint8Array([...t('SIZE 50 mm,25 mm\r\nGAP 2 mm,0\r\nCLS\r\nBITMAP 0,0,'+wb+','+h+',0,'),...bits,...t('\r\nPRINT '+n+'\r\n')]);
+  const one=[27,97,1,29,118,48,0,wb,0,h&255,h>>8,...bits,10,10,10];
+  const out=[27,64];
+  for(let i=0;i<n;i++)out.push(...one);
+  return new Uint8Array(out);
+}
+async function connect(){
+  if(!navigator.bluetooth)return say('This browser has no Web Bluetooth. Use Chrome on Android or a computer.');
+  try{
+    const services=[0x18f0,0xff00,0xffe0,'49535343-fe7d-4ae5-8fa9-9fafd205e455','e7810a71-73ae-499d-8c15-faa9aef0c3f2'];
+    const dev=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:services});
+    const g=await dev.gatt.connect();
+    ch=null;
+    for(const s of await g.getPrimaryServices()){
+      ch=(await s.getCharacteristics()).find(k=>k.properties.write||k.properties.writeWithoutResponse);
+      if(ch)break;
+    }
+    dev.addEventListener('gattserverdisconnected',()=>{ch=null;say('Printer disconnected.')});
+    say(ch?'Connected to '+(dev.name||'printer')+'.':'This printer isn’t supported. Try RawBT.');
+  }catch(e){say('Couldn’t connect: '+e.message)}
+}
+async function print(){
+  if(!valid||busy)return;
+  if(!ch)return say('Connect the printer first.');
+  busy=true;say('Printing…');
+  try{
+    const data=job();
+    for(let i=0;i<data.length;i+=100){
+      const part=data.slice(i,i+100);
+      if(ch.properties.write)await ch.writeValueWithResponse(part);
+      else{await ch.writeValueWithoutResponse(part);await new Promise(r=>setTimeout(r,20))}
+    }
+    say('Sent to printer.');
+  }catch(e){say('Print failed: '+e.message)}
+  busy=false;
+}
+$('connect').onclick=connect;
+$('print').onclick=print;
+$('rawbt').onclick=()=>{
+  if(!valid)return;
+  let s='';job().forEach(v=>s+=String.fromCharCode(v));
+  location.href='rawbt:base64,'+btoa(s);
+};
+$('save').onclick=()=>{
+  if(!valid)return;
+  const p={};F.forEach(k=>p[k]=$(k).value.trim());
+  items[p.pid]=p;store();list();$('list').value=p.pid;say('Product saved.');
+};
+$('del').onclick=()=>{delete items[$('list').value];store();list()};
+$('list').onchange=()=>{const p=items[$('list').value];if(p){F.forEach(k=>$(k).value=p[k]||'');draw()}};
+F.forEach(k=>$(k).oninput=draw);
+$('type').onchange=()=>{store();draw()};
+list();draw();
+</script>
+</body>
+</html>
